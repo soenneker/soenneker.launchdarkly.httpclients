@@ -16,9 +16,14 @@ public sealed class LaunchDarklyOpenApiHttpClient : ILaunchDarklyOpenApiHttpClie
 {
     private readonly IHttpClientCache _httpClientCache;
     private readonly IConfiguration _config;
-    private readonly string _clientId = $"{nameof(LaunchDarklyOpenApiHttpClient)}:{Guid.NewGuid():N}";
+    private const string _cacheKeyPrefix = nameof(LaunchDarklyOpenApiHttpClient) + ":";
+    private readonly string _clientId = string.Create(_cacheKeyPrefix.Length + 32, Guid.NewGuid(), static (buffer, id) =>
+    {
+        _cacheKeyPrefix.AsSpan().CopyTo(buffer);
+        id.TryFormat(buffer[_cacheKeyPrefix.Length..], out _, "N");
+    });
 
-    private const string _prodBaseUrl = "https://app.launchdarkly.com/api/v2";
+    private static readonly Uri _prodBaseAddress = new("https://app.launchdarkly.com/api/v2");
 
     public LaunchDarklyOpenApiHttpClient(IHttpClientCache httpClientCache, IConfiguration config)
     {
@@ -28,16 +33,17 @@ public sealed class LaunchDarklyOpenApiHttpClient : ILaunchDarklyOpenApiHttpClie
 
     public ValueTask<HttpClient> Get(CancellationToken cancellationToken = default)
     {
-        return _httpClientCache.Get(_clientId, (config: _config, baseUrl: _config["LaunchDarkly:ClientBaseUrl"] ?? _prodBaseUrl), static state =>
+        return _httpClientCache.Get(_clientId, _config, static config =>
         {
-            var apiKey = state.config.GetStringStrict("LaunchDarkly:ApiKey");
-            string authHeaderName = state.config["LaunchDarkly:AuthHeaderName"] ?? "Authorization";
-            string authHeaderValueTemplate = state.config["LaunchDarkly:AuthHeaderValueTemplate"] ?? "{token}";
-            string authHeaderValue = authHeaderValueTemplate.Replace("{token}", apiKey, StringComparison.Ordinal);
+            string? baseUrl = config["LaunchDarkly:ClientBaseUrl"];
+            var apiKey = config.GetStringStrict("LaunchDarkly:ApiKey");
+            string authHeaderName = config["LaunchDarkly:AuthHeaderName"] ?? "Authorization";
+            string? template = config["LaunchDarkly:AuthHeaderValueTemplate"];
+            string authHeaderValue = template is null ? apiKey : template.Replace("{token}", apiKey, StringComparison.Ordinal);
 
             return new HttpClientOptions
             {
-                BaseAddress = new Uri(state.baseUrl),
+                BaseAddress = baseUrl is null ? _prodBaseAddress : new Uri(baseUrl),
                 DefaultRequestHeaders = new Dictionary<string, string>
                 {
                     {authHeaderName, authHeaderValue},
