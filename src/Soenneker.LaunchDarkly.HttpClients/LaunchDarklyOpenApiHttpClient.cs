@@ -16,12 +16,7 @@ public sealed class LaunchDarklyOpenApiHttpClient : ILaunchDarklyOpenApiHttpClie
 {
     private readonly IHttpClientCache _httpClientCache;
     private readonly IConfiguration _config;
-    private const string _cacheKeyPrefix = nameof(LaunchDarklyOpenApiHttpClient) + ":";
-    private readonly string _clientId = string.Create(_cacheKeyPrefix.Length + 32, Guid.NewGuid(), static (buffer, id) =>
-    {
-        _cacheKeyPrefix.AsSpan().CopyTo(buffer);
-        id.TryFormat(buffer[_cacheKeyPrefix.Length..], out _, "N");
-    });
+    private readonly string _clientId = CreateCacheKey();
 
     private static readonly Uri _prodBaseAddress = new("https://app.launchdarkly.com/api/v2");
 
@@ -50,6 +45,13 @@ public sealed class LaunchDarklyOpenApiHttpClient : ILaunchDarklyOpenApiHttpClie
                 }
             };
         }, cancellationToken);
+    }
+
+    private static string CreateCacheKey()
+    {
+        Span<byte> bytes = stackalloc byte[16];
+        Guid.NewGuid().TryWriteBytes(bytes);
+        return System.Buffers.Text.Base64Url.EncodeToString(bytes);
     }
 
     public void Dispose()
